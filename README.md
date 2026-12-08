@@ -342,7 +342,7 @@ This project implements a complete, modular PyTorch workflow for CIFAR-10 image 
 
 ## 14. Author and Technologies
 
-- **Author**: *Prince Maurya (GitHub/contact details can be updated here)*
+- **Author**: *Ansh Pandey (GitHub/contact details can be updated here)*
 - **Technologies Used**:
   - Python `3.14.0`
   - PyTorch (`2.15.0+cpu`) & Torchvision (`0.29.2+cpu`)

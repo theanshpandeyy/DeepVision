@@ -1,352 +1,333 @@
-# CIFAR-10 Image Classification Using CNN
+# Predictive Maintenance System | Machine Learning & Real-Time Monitoring
 
-A modular PyTorch deep learning project for multi-class image classification on the CIFAR-10 dataset, featuring a custom Convolutional Neural Network (CNN) trained from scratch, reproducible preprocessing, early-stopping checkpointing, test-set evaluation, and publication-ready visualizations.
+A machine learning-based predictive maintenance prototype designed to monitor industrial machine conditions, analyze sensor measurements, estimate failure risk, and generate automated alerts for high-risk predictions.
 
----
+The solution combines a Random Forest model with simulated sensor data, data validation, Power BI reporting, webhook notifications, and Docker-based deployment.
 
-## 1. Project Overview
+## 1. Project Introduction
 
-The objective of this project is to design, train, evaluate, and document a clean end-to-end image classification pipeline for categorizing 32x32 RGB images into 10 object classes using **PyTorch** and the **CIFAR-10** benchmark dataset.
+Unexpected machine failures can interrupt industrial operations and increase maintenance costs. This project explores how machine learning can support machine health monitoring by identifying potentially risky operating conditions from sensor measurements.
 
-Convolutional Neural Networks (CNNs) are well suited for image classification because convolutional filters learn local spatial hierarchies—progressing from edges and color textures in early layers to object parts in deeper layers—while weight sharing and spatial pooling keep parameter counts compact and provide translation invariance.
+The application follows an end-to-end workflow in which simulated sensor readings are processed, checked for data quality, passed through a trained classification model, and evaluated against a predefined failure-risk threshold.
 
----
+The main objective is to demonstrate how different components of a predictive maintenance pipeline can work together in a practical prototype.
 
-## 2. Key Features
+## 2. Core Capabilities
 
-- **Custom CNN built from scratch** using `torch.nn.Module` (`CIFAR10CNN`).
-- **Three convolutional blocks** following a `3 -> 32 -> 64 -> 128` channel progression.
-- **Batch normalization, ReLU activations, and max pooling** (`Conv2d -> BatchNorm2d -> ReLU -> MaxPool2d`) in every convolutional block.
-- **Dropout regularization** (`p=0.25`) in the fully connected classifier head.
-- **Data augmentation** on the training split (`RandomCrop`, `RandomHorizontalFlip`, `RandomRotation`) with deterministic normalization on validation and test splits.
-- **Deterministic train-validation split** (`45,000 / 5,000` using random seed `42`) with strict transform isolation and an untouched `10,000`-image official test set.
-- **Early stopping** monitoring validation loss (`patience=5`) with a minimum `10`-epoch completion guarantee.
-- **Best model checkpoint saving** to `models/best_cifar10_cnn.pth` whenever validation loss improves.
-- **Comprehensive evaluation** generating `sklearn.metrics` classification reports and a confusion matrix heatmap.
-- **Automated 300 DPI visualizations** of training loss, training accuracy, and class-wise F1 scores.
+- **Machine Failure Prediction:** Uses a trained Random Forest classifier to estimate failure probability from machine sensor measurements.
+- **Sensor Data Simulation:** Produces new machine readings at regular two-second intervals.
+- **Data Quality Checks:** Detects missing values, invalid inputs, and readings outside configured limits.
+- **Risk-Based Monitoring:** Assigns machine status according to the predicted failure probability.
+- **Automated Notifications:** Sends webhook requests whenever the prediction reaches the configured 70% threshold.
+- **Data Logging:** Stores sensor readings, predictions, and rejected records in CSV files.
+- **Power BI Reporting:** Presents monitoring statistics and machine condition analysis through an interactive dashboard.
+- **Docker Support:** Packages the monitoring application into a container for deployment.
 
----
+## 3. Technology Stack
 
-## 3. Dataset
+| Component | Tools / Technologies |
+|---|---|
+| Programming Language | Python |
+| Data Manipulation | Pandas |
+| Machine Learning | Scikit-learn |
+| Model Serialization | Joblib |
+| Dashboard Development | Power BI |
+| Container Platform | Docker |
+| Data Source | AI4I 2020 Dataset |
+| Sensor Simulation | Python |
+| Notifications | Webhook |
+| Version Control | Git & GitHub |
 
-The **CIFAR-10** dataset consists of **60,000 RGB color images** at **32x32** pixel resolution across **10 mutually exclusive classes** (6,000 images per class):
-
-`airplane`, `automobile`, `bird`, `cat`, `deer`, `dog`, `frog`, `horse`, `ship`, `truck`
-
-### Dataset Split
-
-| Split | Samples | Batches (`batch_size=64`) | Shuffle | Purpose |
-| :--- | :---: | :---: | :---: | :--- |
-| **Training** | 45,000 | 704 | Yes | Model parameter optimization |
-| **Validation** | 5,000 | 79 | No | Hyperparameter/early-stopping monitoring |
-| **Official Test** | 10,000 | 157 | No | Final unbiased evaluation only |
-
-- **Official CIFAR-10 split**: 50,000 training images (`train=True`) and 10,000 test images (`train=False`).
-- **Reproducible split**: `src/dataset.py` splits the 50,000 training images into 45,000 training and 5,000 validation images via `torch.utils.data.random_split` with `torch.Generator().manual_seed(42)`.
-- **Separate transform wrappers**: `TransformedDataset` applies distinct preprocessing pipelines to training and validation subsets even though they originate from the same underlying CIFAR-10 training split.
-
-### Preprocessing and Augmentation
-
-- **Channel Normalization** (applied to all splits):
-  - Mean: `(0.4914, 0.4822, 0.4465)`
-  - Standard deviation: `(0.2470, 0.2435, 0.2616)`
-- **Training transforms**:
-  1. `transforms.RandomCrop(32, padding=4)`
-  2. `transforms.RandomHorizontalFlip()`
-  3. `transforms.RandomRotation(10)`
-  4. `transforms.ToTensor()`
-  5. `transforms.Normalize(mean, std)`
-- **Validation and test transforms**:
-  1. `transforms.ToTensor()`
-  2. `transforms.Normalize(mean, std)` (no random augmentation)
-
----
-
-## 4. CNN Architecture
-
-The model (`CIFAR10CNN` in `src/model.py`) takes `(N, 3, 32, 32)` tensors and outputs `(N, 10)` raw logits (without `Softmax`, as expected by `nn.CrossEntropyLoss`).
-
-```mermaid
-flowchart LR
-    in["Input (3 x 32 x 32)"] --> b1["Block 1: Conv2d 3->32, BN, ReLU, MaxPool (32 x 16 x 16)"]
-    b1 --> b2["Block 2: Conv2d 32->64, BN, ReLU, MaxPool (64 x 8 x 8)"]
-    b2 --> b3["Block 3: Conv2d 64->128, BN, ReLU, MaxPool (128 x 4 x 4)"]
-    b3 --> flat["Flatten (2048)"]
-    flat --> fc1["Dropout 0.25 -> Linear 2048->256 -> ReLU"]
-    fc1 --> fc2["Dropout 0.25 -> Linear 256->10 (Raw Logits)"]
-```
-
-### Layer-by-Layer Summary
-
-| Stage | Operations | Output Shape |
-| :--- | :--- | :--- |
-| Input | RGB image tensor | `(N, 3, 32, 32)` |
-| Block 1 | `Conv2d(3, 32, k=3, p=1, bias=False)` -> `BatchNorm2d(32)` -> `ReLU` -> `MaxPool2d(2, 2)` | `(N, 32, 16, 16)` |
-| Block 2 | `Conv2d(32, 64, k=3, p=1, bias=False)` -> `BatchNorm2d(64)` -> `ReLU` -> `MaxPool2d(2, 2)` | `(N, 64, 8, 8)` |
-| Block 3 | `Conv2d(64, 128, k=3, p=1, bias=False)` -> `BatchNorm2d(128)` -> `ReLU` -> `MaxPool2d(2, 2)` | `(N, 128, 4, 4)` |
-| Classifier | `Flatten()` -> `Dropout(0.25)` -> `Linear(2048, 256)` -> `ReLU` -> `Dropout(0.25)` -> `Linear(256, 10)` | `(N, 10)` |
-
-- **Total trainable parameters**: `620,586`
-
----
-
-## 5. Project Structure
+## 4. System Workflow
 
 ```text
-cnn-image-classification/
-├── .venv/                             # Python 3.14.0 virtual environment (gitignored)
-├── data/                              # CIFAR-10 archive and extracted batches (gitignored)
-│   ├── cifar-10-batches-py/
-│   └── cifar-10-python.tar.gz
-├── models/                            # Saved model checkpoints (gitignored *.pth)
-│   └── best_cifar10_cnn.pth
-├── outputs/                           # Generated reports and figures (gitignored outputs/)
-│   ├── figures/
-│   │   ├── classwise_f1_score.png
-│   │   ├── confusion_matrix.png
-│   │   ├── training_accuracy.png
-│   │   └── training_loss.png
-│   └── reports/
-│       ├── evaluation_report.json
-│       └── training_history.json
-├── src/                               # Modular Python source package
-│   ├── __init__.py
-│   ├── dataset.py                     # CIFAR-10 loading, transforms, splitting, DataLoaders
-│   ├── model.py                       # CIFAR10CNN architecture and parameter/shape verification
-│   ├── train.py                       # Training/validation loops, early stopping, checkpointing
-│   ├── evaluate.py                    # Official test-set evaluation and confusion matrix plot
-│   └── visualize.py                   # 300 DPI training/evaluation plots from JSON reports
-├── .gitignore
-├── README.md
-└── requirements.txt
+Simulated Industrial Sensors
+            |
+            v
+     Incoming Readings
+            |
+            v
+   Data Quality Validation
+            |
+            v
+    Random Forest Model
+            |
+            v
+   Failure Probability Score
+            |
+            v
+     Risk Threshold Check
+            |
+       +----+----+
+       |         |
+       v         v
+     NORMAL   HIGH RISK
+       |         |
+       v         v
+   CSV Logging  Webhook Alert
+       |
+       v
+   Power BI Dashboard
 ```
 
----
+## 5. Repository Structure
 
-## 6. Installation and Setup
+```text
+Predictive-Maintenance/
+│
+├── data.csv
+├── requirements.txt
+├── Dockerfile
+├── README.md
+├── DEPLOYMENT.md
+├── Predictive Performance.pbix
+│
+├── models/
+│   └── random_forest.pkl
+│
+├── notebooks/
+│   └── predictive_performance.ipynb
+│
+├── src/
+│   ├── data_quality.py
+│   ├── data_simulator.py
+│   ├── drift_detection.py
+│   ├── real_time_monitor.py
+│   ├── test_alert.py
+│   └── webhook_alert.py
+│
+└── logs/
+    ├── sensor_logs.csv
+    └── data_quality_errors.csv
+```
+
+## 6. Dataset and Machine Learning
+
+The model is developed using the **AI4I 2020 Predictive Maintenance Dataset**, which contains industrial machine operating measurements and failure labels.
+
+### Dataset Summary
+
+| Dataset Information | Value |
+|---|---:|
+| Total Observations | 10,000 |
+| Normal Observations | 9,661 |
+| Failure Observations | 339 |
+| Input Features | 6 |
+| Sensor Measurements | 5 |
+| Categorical Inputs | 1 |
+
+### Input Features
+
+The classifier uses the following inputs:
+
+1. Machine Type
+2. Air Temperature (K)
+3. Process Temperature (K)
+4. Rotational Speed (rpm)
+5. Torque (Nm)
+6. Tool Wear (min)
+
+### Model Configuration
+
+- Classification algorithm: Random Forest
+- Number of estimators: 200
+- Maximum tree depth: 12
+- Minimum samples split: 5
+- Class balancing: Enabled
+- Random state: 42
+
+The model was trained using a training and testing split, with preprocessing incorporated into the machine learning pipeline.
+
+### Model Evaluation
+
+The following results were obtained on the held-out test dataset:
+
+| Evaluation Metric | Result |
+|---|---:|
+| Accuracy | 97.9% |
+| Precision | 73.2% |
+| Recall | 60.3% |
+| F1 Score | 66.1% |
+| ROC-AUC | 97.05% |
+
+These metrics describe classification performance on the available test dataset. Accuracy alone should not be used to assess failure detection because the dataset contains significantly more normal observations than failure observations.
+
+## 7. Sensor Data Processing and Validation
+
+A Python-based generator acts as the simulated source of industrial sensor measurements.
+
+New readings are produced every two seconds, providing approximately 0.5 readings per second.
+
+### Parameters Under Observation
+
+| Parameter | Unit |
+|---|---|
+| Air Temperature | Kelvin |
+| Process Temperature | Kelvin |
+| Rotational Speed | RPM |
+| Torque | Nm |
+| Tool Wear | Minutes |
+
+### Validation Mechanism
+
+Before a reading is sent to the prediction model, the validation module checks whether the input is suitable for processing.
+
+The checks include:
+
+- Verification of required sensor fields.
+- Detection of missing or non-numeric values.
+- Identification of invalid machine categories.
+- Detection of non-finite measurements.
+- Range validation for sensor parameters.
+
+Records that fail validation are excluded from prediction and saved in the data quality error log.
+
+## 8. Machine Failure Risk and Notifications
+
+The monitoring application converts model output into a machine status using a 0.70 probability threshold.
+
+| Predicted Probability | Classification |
+|---|---|
+| Less than 70% | NORMAL |
+| 70% or higher | HIGH RISK |
+
+When the probability reaches or exceeds the threshold, the application initiates a webhook request.
+
+The notification payload contains the alert category, predicted probability, threshold information, machine status, and corresponding sensor measurements.
+
+The webhook endpoint is loaded through the `WEBHOOK_URL` environment variable. No private webhook URL is embedded in the Python source code.
+
+## 9. Power BI Dashboard
+
+The monitoring data is connected to Power BI to provide a consolidated view of machine conditions and prediction activity.
+
+### Dashboard Metrics
+
+- Total number of sensor readings.
+- Average predicted failure risk.
+- Count of high-risk alerts.
+- Number of normal readings.
+- Failure probability trend.
+- Sensor condition analysis.
+- Individual monitoring records.
+
+The dashboard uses CSV monitoring logs as its data source. Refreshing the dataset currently requires a manual refresh in Power BI.
+
+## 10. Running the Project with Docker
+
+Docker is used to package the monitoring application and its Python dependencies into a container.
 
 ### Prerequisites
 
-- Windows (PowerShell)
-- Python `3.14.0` (64-bit)
+- Windows 10/11
+- Python 3.11+
+- Docker Desktop
+- WSL 2
+- Power BI Desktop
 
-### 1. Create and Activate Virtual Environment
+### Step 1: Clone the Repository
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+```bash
+git clone https://github.com/theanshpandeyy/Predictive-Maintenance.git
+cd Predictive-Maintenance
 ```
 
-### 2. Upgrade `pip` and Install Dependencies
+### Step 2: Create the Docker Image
 
-```powershell
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+```bash
+docker build -t predictive-maintenance .
 ```
 
-### 3. Dataset Download Behavior
+### Step 3: Configure Webhook Notifications
 
-Running any pipeline module that invokes dataset loading (`src.dataset`, `src.train`, or `src.evaluate`) calls `torchvision.datasets.CIFAR10(..., download=True)` targeting `data/`. Torchvision checks local archive/file integrity first and skips re-downloading when `data/cifar-10-batches-py/` is already present.
+Set the webhook endpoint in Windows CMD:
 
----
-
-## 7. How to Run
-
-Activate the virtual environment before running any module:
-
-```powershell
-.\.venv\Scripts\Activate.ps1
+```cmd
+set WEBHOOK_URL=YOUR_WEBHOOK_URL
 ```
 
-### Inspect Dataset and DataLoaders
+Use your own private endpoint. Never publish its actual value in source code or repository files.
 
-```powershell
-python -m src.dataset
+### Step 4: Start the Monitoring Container
+
+```cmd
+docker run --name predictive-monitor -e WEBHOOK_URL="%WEBHOOK_URL%" -v "%cd%\logs:/app/logs" predictive-maintenance
 ```
-- **Expected output**: Downloads CIFAR-10 if missing, prints dataset sizes (`50,000` train / `10,000` test), sample labels, `45,000 / 5,000 / 10,000` split counts, and normalized tensor batch statistics (`(64, 3, 32, 32)` `torch.float32`).
 
-### Verify CNN Architecture
+The application will start generating sensor readings, validating inputs, calculating failure probabilities, and writing monitoring records to the host logs directory.
 
-```powershell
-python -m src.model
+### Step 5: Stop the Application
+
+Use:
+
+```text
+Ctrl + C
 ```
-- **Expected output**: Runs a dummy `(1, 3, 32, 32)` forward pass and confirms `(1, 10)` raw logit output and `620,586` trainable parameters.
 
-### Train the Model
+### Step 6: Remove the Stopped Container
 
-```powershell
-python -m src.train
+```bash
+docker rm predictive-monitor
 ```
-Supported CLI options (with defaults):
-- `--epochs` (default: `20`) — Maximum training epochs
-- `--min-epochs` (default: `10`) — Minimum epochs before early stopping can trigger
-- `--patience` (default: `5`) — Validation-loss early stopping patience
-- `--lr` (default: `0.001`) — Adam learning rate
-- `--batch-size` (default: `64`) — Mini-batch size for train/validation DataLoaders
-- `--seed` (default: `42`) — Random seed
 
-Example with explicit arguments:
+### Step 7: Check Available Docker Images
 
-```powershell
-python -m src.train --epochs 20 --min-epochs 10 --patience 5 --lr 0.001 --batch-size 64
+```bash
+docker images
 ```
-- **Expected outputs**: Saves the best checkpoint to `models/best_cifar10_cnn.pth` and epoch-wise metrics to `outputs/reports/training_history.json`.
 
-### Evaluate on the Official Test Set
+For additional setup instructions and troubleshooting, see [DEPLOYMENT.md](DEPLOYMENT.md).
 
-```powershell
-python -m src.evaluate
-```
-Supported CLI options (with defaults):
-- `--checkpoint` (default: `models/best_cifar10_cnn.pth`) — Path to saved model checkpoint
-- `--batch-size` (default: `64`) — Mini-batch size for test evaluation
-- **Expected outputs**: Evaluates only the 10,000 official test images, prints the summary and `classification_report`, saves `outputs/reports/evaluation_report.json`, and exports `outputs/figures/confusion_matrix.png`.
+## 11. Additional Monitoring and Reliability Checks
 
-### Generate Visualizations
+Apart from prediction and alert generation, the project includes supporting checks for monitoring reliability.
 
-```powershell
-python -m src.visualize
-```
-Supported CLI options (with defaults):
-- `--history` (default: `outputs/reports/training_history.json`) — Path to training history JSON
-- `--evaluation` (default: `outputs/reports/evaluation_report.json`) — Path to evaluation report JSON
-- **Expected outputs**: Saves 300 DPI PNG figures to `outputs/figures/training_loss.png`, `outputs/figures/training_accuracy.png`, and `outputs/figures/classwise_f1_score.png`.
+**Data Quality Monitoring**
+- Invalid records are detected before model inference.
+- Rejected readings are maintained separately in a CSV log.
 
----
+**Drift Detection**
+- Compares recent sensor measurements against historical reference statistics.
+- Flags deviations exceeding the configured three-standard-deviation limit.
+- Implemented as a demonstration-level statistical check.
 
-## 8. Training Configuration and Results
+**Alert Threshold Testing**
+- Tests predictions below, at, and above the 70% threshold.
+- Verifies that high-risk classifications trigger the alert mechanism.
 
-The model was trained on **CPU** (`torch 2.15.0+cpu`, `num_workers=0`) using the configuration recorded in `outputs/reports/training_history.json`:
+## 12. Known Limitations
 
-| Parameter | Value |
-| :--- | :--- |
-| Device | `cpu` |
-| Epochs (Max / Completed) | `20` / `20` |
-| Minimum Epochs Before Early Stopping | `10` |
-| Early Stopping Patience | `5` (monitored `val_loss`) |
-| Early Stopping Triggered | `False` |
-| Batch Size | `64` |
-| Optimizer | `Adam` |
-| Learning Rate | `0.001` |
-| Loss Function | `CrossEntropyLoss` |
-| Random Seed | `42` |
+The current implementation is a working prototype and has several boundaries:
 
-### Training Summary (from `outputs/reports/training_history.json`)
+- Sensor measurements are generated through simulation rather than collected from physical equipment.
+- The current ingestion rate is approximately 0.5 readings per second and has not been benchmarked for production-scale workloads.
+- The AI4I 2020 dataset provides observation-level failure labels rather than validated timestamps for failures occurring within the next 24 hours.
+- Consequently, the current classifier predicts the dataset's machine failure label from sensor observations; it does not establish validated 24-hour-ahead forecasting.
+- The drift detection module uses a basic statistical approach and requires further evaluation.
+- Power BI reads CSV logs and currently depends on manual data refresh.
+- The webhook notification mechanism depends on a configured and reachable endpoint.
 
-- **Best Epoch**: `20`
-- **Best Validation Accuracy**: `79.68%` (`0.7968`)
-- **Best Validation Loss**: `0.5691` (`0.569132`)
-- **Final Epoch (Epoch 20) Training Accuracy**: `75.74%` (`0.757378`)
-- **Final Epoch (Epoch 20) Training Loss**: `0.6961` (`0.696120`)
+## 13. Potential Future Enhancements
 
-*(Note: Training accuracy is slightly lower than validation accuracy because training samples undergo random crop, flip, and rotation augmentations plus dropout, while validation samples are evaluated deterministically without augmentation or dropout.)*
+Further development could extend the prototype in the following areas:
 
----
+- Replace simulated ingestion with a Kafka-based sensor pipeline.
+- Develop a timestamp-aware model for genuine 24-hour-ahead failure prediction.
+- Introduce automated dashboard data updates.
+- Improve drift detection using more advanced monitoring techniques.
+- Add email and SMS notification channels.
+- Test reliability and performance under higher data ingestion rates.
+- Deploy the application to a cloud-based infrastructure.
 
-## 9. Test Evaluation Results
+## 14. Conclusion
 
-Evaluated on all **10,000** official CIFAR-10 test images using the Epoch 20 checkpoint (`outputs/reports/evaluation_report.json`):
+The project brings together several important elements of an industrial machine monitoring solution: sensor data generation, input validation, machine learning-based failure classification, automated risk notifications, dashboard reporting, and containerized execution.
 
-| Metric | Value |
-| :--- | :---: |
-| **Test Accuracy** | **79.31%** (`0.7931`) |
-| **Test Loss** | **0.585730** |
-| **Macro Precision** | **0.7999** (`0.799928`) |
-| **Macro Recall** | **0.7931** |
-| **Macro F1-Score** | **0.7952** (`0.795212`) |
-| **Weighted Precision** | **0.7999** |
-| **Weighted Recall** | **0.7931** |
-| **Weighted F1-Score** | **0.7952** |
+By integrating these components into a single workflow, the implementation demonstrates how machine learning and data engineering techniques can be applied to predictive maintenance scenarios.
 
-### Class-wise Classification Report
+## Author
 
-| Class | Precision | Recall | F1-Score | Support |
-| :--- | :---: | :---: | :---: | :---: |
-| `airplane` | 0.7959 | 0.8230 | 0.8092 | 1000 |
-| `automobile` | 0.8999 | 0.9080 | 0.9039 | 1000 |
-| `bird` | 0.6655 | 0.7540 | 0.7070 | 1000 |
-| `cat` | 0.5979 | 0.6200 | 0.6087 | 1000 |
-| `deer` | 0.7853 | 0.7570 | 0.7709 | 1000 |
-| `dog` | 0.6741 | 0.7570 | 0.7131 | 1000 |
-| `frog` | 0.8710 | 0.8100 | 0.8394 | 1000 |
-| `horse` | 0.8949 | 0.7660 | 0.8254 | 1000 |
-| `ship` | 0.9296 | 0.8720 | 0.8999 | 1000 |
-| `truck` | 0.8852 | 0.8640 | 0.8745 | 1000 |
+**Ansh Pandey**
 
----
-
-## 10. Visualizations
-
-### Training and Validation Loss
-
-![Training vs Validation Loss](outputs/figures/training_loss.png)
-
-Tracks cross-entropy loss across all 20 epochs. Both training and validation loss decrease steadily, reaching the lowest validation loss (`0.5691`) at Epoch 20 without signs of overfitting.
-
-### Training and Validation Accuracy
-
-![Training vs Validation Accuracy](outputs/figures/training_accuracy.png)
-
-Displays classification accuracy (%) per epoch. Validation accuracy climbs from `55.66%` at Epoch 1 to `79.68%` at the best checkpoint (Epoch 20), peaking at `79.76%` at Epoch 19.
-
-### Class-wise F1 Scores
-
-![Class-wise F1 Scores](outputs/figures/classwise_f1_score.png)
-
-Compares per-class test F1 scores against the macro average (`0.7952`). Vehicle classes (`automobile`: `0.9039`, `ship`: `0.8999`, `truck`: `0.8745`) achieve the strongest scores, while fine-grained animal classes (`cat`: `0.6087`, `bird`: `0.7070`, `dog`: `0.7131`) are lower.
-
-### Confusion Matrix
-
-![Confusion Matrix](outputs/figures/confusion_matrix.png)
-
-Shows true-versus-predicted sample counts across all 10,000 test images (rows = true class, columns = predicted class). The primary confusion pair is `cat` vs. `dog` (178 `cat` images predicted as `dog`, and 130 `dog` images predicted as `cat`), along with minor overlap between `automobile` and `truck`.
-
----
-
-## 11. Model Checkpoint
-
-- **Location**: `models/best_cifar10_cnn.pth`
-- **Contents saved by `src/train.py`**:
-  - `epoch`: Epoch index of the best validation loss (`20`)
-  - `model_state_dict`: Trained weights and buffers for `CIFAR10CNN`
-  - `optimizer_state_dict`: `Adam` optimizer state
-  - `train_loss`, `train_acc`, `val_loss`, `val_acc`: Metrics recorded at the best epoch
-  - `num_classes` (`10`) and `class_names` (tuple of the 10 CIFAR-10 labels)
-  - `config`: Serialized `TrainConfig` dictionary
-- **Version Control Note**: `.gitignore` excludes `*.pth`, `data/`, `.venv/`, and `outputs/` by default so large binary weights, downloaded datasets, and generated artifacts are not committed to Git. To distribute a trained checkpoint or showcase figures on GitHub, share `.pth` weights via GitHub Releases or Git LFS, and explicitly force-add or unignore `outputs/figures/*.png` if desired.
-
----
-
-## 12. Limitations and Future Improvements
-
-### Current Limitations (Implemented Baseline)
-
-- **Shallow 3-block architecture**: With 3 convolutional layers (`620,586` parameters), capacity is limited on visually similar animal classes such as `cat` and `dog`.
-- **Constant learning rate**: `Adam` uses a fixed `0.001` learning rate throughout all 20 epochs without decay.
-- **CPU execution**: Training and evaluation ran on CPU (`torch 2.15.0+cpu`), limiting practical epoch budgets and batch throughput.
-
-### Planned / Future Improvements (Not Yet Implemented)
-
-- **Deeper CNN backbones**: Add double-conv VGG-style blocks or residual skip connections (`ResNet`-style blocks) to improve feature extraction.
-- **Learning-rate scheduling**: Add `CosineAnnealingLR` or `ReduceLROnPlateau` to refine convergence in later epochs.
-- **Stronger regularization and augmentation**: Explore `ColorJitter`, `RandomErasing` (Cutout), or label smoothing.
-- **Hyperparameter tuning and GPU acceleration**: Run systematic sweeps over dropout, weight decay, and batch size with CUDA-enabled PyTorch when an NVIDIA GPU is available.
-
----
-
-## 13. Conclusion
-
-This project implements a complete, modular PyTorch workflow for CIFAR-10 image classification—from deterministic data preparation and custom CNN modeling to CPU-compatible training, test-set evaluation, and visual diagnostics. Across 20 epochs, the 3-block `CIFAR10CNN` (`620,586` trainable parameters) achieved **79.68%** validation accuracy (`0.5691` validation loss) and generalized closely to the untouched 10,000-image CIFAR-10 test set with **79.31%** test accuracy, **0.585730** test loss, and **0.7952** macro F1-score.
-
----
-
-## 14. Author and Technologies
-
-- **Author**: *Ansh Pandey*
-- **Technologies Used**:
-  - Python `3.14.0`
-  - PyTorch (`2.15.0+cpu`) & Torchvision (`0.29.2+cpu`)
-  - NumPy (`2.5.5`) & Pandas (`3.1.2`)
-  - scikit-learn (`1.9.1`)
-  - Matplotlib (`3.11.2`) & Seaborn (`0.13.2`)
-  - tqdm (`4.70.1`) & Pillow (`13.0.0`)
+- GitHub: [@theanshpandeyy](https://github.com/theanshpandeyy)
+- Project Repository: [Predictive Maintenance](https://github.com/theanshpandeyy/Predictive-Maintenance)
